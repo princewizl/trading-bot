@@ -7,6 +7,7 @@ trade_log.csv
 data/.calendar_cache.json
 data/bot.db*
 data/heartbeat
+data/history/
 __pycache__/
 *.pyc
 *.pyo
