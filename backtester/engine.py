@@ -93,9 +93,12 @@ def portfolio(trades: list[dict], risk: float = 0.01) -> pd.Series:
     Realised P&L only, booked at exit; returns a daily series."""
     if not trades:
         return pd.Series(dtype=float)
+    # At one timestamp: other trades' exits (0), then entries (1), then exits of trades that
+    # opened and stopped inside that same bar (2) — an exit must never precede its own entry.
     events = sorted(
-        [(tr["t_in"], 1, i) for i, tr in enumerate(trades)] + [(tr["t_out"], 0, i) for i, tr in enumerate(trades)],
-        key=lambda e: (e[0], e[1]),   # exits before entries at the same timestamp
+        [(tr["t_in"], 1, i) for i, tr in enumerate(trades)]
+        + [(tr["t_out"], 2 if tr["t_out"] == tr["t_in"] else 0, i) for i, tr in enumerate(trades)],
+        key=lambda e: (e[0], e[1]),
     )
     eq, stake, pts = 1.0, {}, []
     for ts, kind, i in events:
