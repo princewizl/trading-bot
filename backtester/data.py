@@ -27,7 +27,9 @@ PAIRS = list(config.TRADING_PAIRS)
 # Non-forex instruments for the multi-asset study (daily only). "class" sets costs in study2.
 EXTRA = {
     "XAUUSD": {"td": "XAU/USD", "class": "metal"},     # Deriv multiplier: frxXAUUSD
-    "XAGUSD": {"td": "XAG/USD", "class": "metal"},     # Deriv multiplier: frxXAGUSD
+    # Silver: the free Twelve Data plan lacks XAG/USD, so the SLV ETF's price stands in
+    # (tracks spot silver less a small fee); still costed as Deriv's frxXAGUSD.
+    "XAGUSD": {"td": "SLV", "class": "metal"},         # Deriv multiplier: frxXAGUSD
     "BTCUSD": {"td": "BTC/USD", "class": "crypto"},    # Deriv multiplier: cryBTCUSD
     "ETHUSD": {"td": "ETH/USD", "class": "crypto"},    # Deriv multiplier: cryETHUSD
     "SPY": {"td": "SPY", "class": "etf"},              # US stocks

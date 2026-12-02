@@ -5,7 +5,8 @@ Why: study 1 found no edge on the 9 forex pairs alone. Trend-following's documen
 record comes from many UNRELATED markets offsetting each other's bad years, so this
 tests that — once, with the rules set first.
 
-Universes (daily, Twelve Data; ETFs dividend-adjusted)
+Universes (daily, Twelve Data; ETFs dividend-adjusted. Amended before any results:
+silver history = SLV ETF price, as the free data plan doesn't serve XAG/USD)
   A  Deriv-tradeable: 9 forex pairs + gold, silver, BTC, ETH            (13)
      run on BOTH the Deriv ×100 venue (1% max stop) and generic spot
   B  Diversified:     A + SPY, EFA, EEM, TLT, IEF, USO, DBA, DBB        (21)
