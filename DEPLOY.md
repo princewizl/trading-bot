@@ -13,6 +13,15 @@ main nginx gets one extra `server` block, and the hostname gets its own Let's
 Encrypt certificate. No Collxct or Recbot config is edited. Resource caps:
 bot 512 MB / 0.5 CPU, web 256 MB / 0.25 CPU.
 
+> **Current state (2026-12-02): trading paused.** The `trading-bot` container is
+> stopped (`docker compose stop bot`; `restart: unless-stopped` keeps it stopped
+> across reboots) and `TRADING_ENABLED=false`. The dashboard stays up for the
+> history, with its bot-offline watchdog off (`WEB_WATCHDOG=0`). Why: 411
+> real-market Deriv trades won 49.6% against a ~53.7% break-even, both
+> pre-registered live tests failed, and the backtester (below) found no edge in 36
+> strategy/venue/universe combinations over 2008–2023. To resume signal-only
+> scanning: `docker compose start bot`.
+
 ---
 
 ## 0. Before deploying (one time)
@@ -134,3 +143,40 @@ Sunday 20:00 UTC weekly summary.
 - `EMAIL_ENABLED=true`: also send emails (needs the `EMAIL_*` / `SMTP_*` values).
 - `IQ_DEMO=false`: **real money.** Only after the paper log and live demo
   results both show a win-rate CI clearly above break-even over 200+ trades.
+
+## Tests
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+pytest -q
+```
+
+No network, broker, push or email: each test uses its own throwaway SQLite file.
+Covers the backtester engine (no lookahead, gap fills, cost accounting), the
+session gate, signal-only mode, result retries through broker outages,
+UNKNOWN reconciliation and the Deriv order flow (payout check, payout-cap
+re-quote, results by contract id).
+
+## Research backtester
+
+```bash
+python -m backtester fetch            # Twelve Data history (daily 2008+, 4h 2024+) + Deriv's last year
+python -m backtester study            # forex-only study (design 2008-18 / validate 2019-23)
+python -m backtester study2           # multi-asset trend study
+python -m backtester crosscheck       # Twelve Data vs Deriv price agreement
+```
+
+Run it on the server, where the network is steadier (history lives outside the image):
+
+```bash
+docker compose run --rm --no-deps -v /opt/trading-bot-research:/app/data/history bot python -m backtester study2
+```
+
+Protocol, in `backtester/study.py` and `study2.py`: rules and variant grids are
+fixed before running; the best design variant per family is the only one carried
+to validation; the pass bar is validation Sharpe > 0.5, profit factor > 1.10 and
+above the 90th percentile of random-entry runs; anything that passes gets one
+logged run on the 2024+ holdout. The holdout is still unused. Results of the
+2026-12-02 runs: `/opt/trading-bot-research/study.log` and `study2.log`.
+To test a new idea: add it to `backtester/strategies.py` (or a new study module
+with its own pre-registered docstring) and change nothing after seeing results.
