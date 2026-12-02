@@ -95,6 +95,10 @@ def main() -> None:
     iq_down_since   = None
     iq_down_alerted = False
     db.set_status({"started_at": db.now_iso(), "mode": _mode(broker, dry_run)})
+    try:
+        reconcile_unknown(broker)
+    except Exception:
+        logger.exception("Reconciling UNKNOWN trades failed — continuing")
 
     while not _stop:
         if broker and not broker.ensure_connected():
@@ -245,7 +249,7 @@ def scan(strategy: TrendFollowingStrategy, broker, dry_run: bool) -> None:
         logger.info(f"Scan complete — {len(kept)} signal(s){', breaker active' if breaker else ''}")
         return
 
-    can_trade = broker is not None and broker.connected() and not dry_run
+    can_trade = broker is not None and broker.connected() and not dry_run and config.TRADING_ENABLED
     busy = db.pairs_traded_since(config.SIGNAL_COOLDOWN_MINUTES) | {t["pair"] for t in db.open_trades()}
     if can_trade:
         broker.refresh_balance()
@@ -257,7 +261,12 @@ def scan(strategy: TrendFollowingStrategy, broker, dry_run: bool) -> None:
         amount = _stake(broker.balance if can_trade else None)
 
         if not can_trade:
-            reason = "dry run" if dry_run else (f"{broker.name} not connected" if broker else "signal-only mode")
+            if dry_run:
+                reason = "dry run"
+            elif not config.TRADING_ENABLED:
+                reason = "signal-only mode (TRADING_ENABLED=false)"
+            else:
+                reason = f"{broker.name} not connected" if broker else "signal-only mode"
         elif not base:
             reason = f"{name} is not tradeable on {broker.name}"
         elif sig.symbol in busy:
@@ -322,14 +331,23 @@ def _place(broker, sig: Signal, base: str, amount: float, session_info: str) -> 
 
 # ── Settlement ────────────────────────────────────────────────────────────
 
+_last_check: dict[str, float] = {}   # order id -> last lookup, for slow retries past the normal window
+
+
 def settle_open_trades(broker, last_history: float) -> float:
     """Settle every expired OPEN trade by order id. Returns the updated history timestamp."""
     now = datetime.now(timezone.utc)
     history: dict | None = None
+    give_up = config.RESULT_GIVE_UP_SECONDS_DERIV if config.BROKER == "deriv" else config.RESULT_GIVE_UP_SECONDS
     for t in db.open_trades():
         late = (now - datetime.fromisoformat(t["expires_at"])).total_seconds()
         if late < 2:
             continue
+        if late > config.RESULT_GIVE_UP_SECONDS:
+            # Past the normal window (e.g. broker outage): keep trying, but only once a minute.
+            if time.time() - _last_check.get(t["order_id"], 0) < config.RESULT_RETRY_EVERY_SECONDS:
+                continue
+            _last_check[t["order_id"]] = time.time()
 
         res = broker.pushed_result(t["order_id"], t["stake"], t["ticker"])
         if res and res[1] is None:
@@ -339,13 +357,14 @@ def settle_open_trades(broker, last_history: float) -> float:
                 history = broker.history_results(50)
                 last_history = time.time()
             res = history.get(t["order_id"])
-        if res is None and late >= config.RESULT_GIVE_UP_SECONDS:
+        if res is None and late >= give_up:
             pushed = broker.pushed_result(t["order_id"], t["stake"], t["ticker"])
             res = pushed if pushed else ("UNKNOWN", None, "none")
             logger.warning(f"No full result for {t['order_id']} after {late:.0f}s — recording {res[0]}")
         if res is None:
             continue
 
+        _last_check.pop(t["order_id"], None)
         status, profit, source = res
         balance = broker.refresh_balance()
         db.settle_trade(t["order_id"], status, profit, balance, source)
@@ -459,7 +478,19 @@ def _mode(broker, dry_run: bool) -> str:
     if not broker:
         return "SIGNAL-ONLY"
     demo = getattr(broker, "is_demo", True)
-    return f"AUTO-TRADE · {broker.name} {'DEMO' if demo else 'LIVE'}"
+    kind = "AUTO-TRADE" if config.TRADING_ENABLED else "SIGNAL-ONLY"
+    return f"{kind} · {broker.name} {'DEMO' if demo else 'LIVE'}"
+
+
+def reconcile_unknown(broker) -> None:
+    """Re-read trades recorded UNKNOWN for lack of a result (Deriv keeps contracts readable by id)."""
+    if config.BROKER != "deriv" or not broker or not broker.connected():
+        return
+    for t in db.unknown_trades(config.BROKER):
+        res = broker.pushed_result(t["order_id"], t["stake"], t["ticker"])
+        if res and res[0] in ("WIN", "LOSS", "TIE"):
+            db.resettle_trade(t["order_id"], res[0], res[1], res[2])
+            logger.info(f"Reconciled {t['order_id']} ({t['pair']} {t['direction']}): UNKNOWN -> {res[0]} {res[1]:+.2f}")
 
 
 def _make_broker(dry_run: bool):

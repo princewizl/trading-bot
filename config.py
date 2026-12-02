@@ -203,7 +203,16 @@ ALLOW_OTC   = os.getenv("ALLOW_OTC", "false").lower() == "true"
 # 0.84 → 54.3%, 0.75 → 57.1%. The payout is also stored per trade for analysis.
 MIN_PAYOUT  = float(os.getenv("MIN_PAYOUT", "0.75"))
 # Give up waiting for a result this long after expiry and record UNKNOWN.
+# IQ's pushes/history are short-lived; Deriv keeps every contract readable by id, so a
+# Deriv outage shouldn't turn settled trades into UNKNOWN (3 did on 2026-11-23).
 RESULT_GIVE_UP_SECONDS = 600
+RESULT_GIVE_UP_SECONDS_DERIV = 24 * 3600
+RESULT_RETRY_EVERY_SECONDS = 60   # once past the normal window, re-check at most this often
+
+# Master switch for placing orders. false = signal-only: scan, notify, paper-log, stay
+# connected to settle anything open — but never buy. Off since 2026-12-02: 6.5 weeks of
+# real-market data showed no edge (411 Deriv trades, 49.6% vs ~53.7% break-even).
+TRADING_ENABLED = os.getenv("TRADING_ENABLED", "true").lower() == "true"
 
 # Which broker places the trades.
 #   deriv — real-market forex Rise/Fall on the same feed the strategy reads; min 15-minute expiry.

@@ -161,6 +161,22 @@ def settle_trade(order_id: str, status: str, profit: float | None,
         )
 
 
+def unknown_trades(broker: str) -> list[dict]:
+    """Trades recorded UNKNOWN because no result arrived in time (not because the broker said so)."""
+    with connect() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT * FROM trades WHERE broker=? AND status='UNKNOWN' AND result_source='none'", (broker,))]
+
+
+def resettle_trade(order_id: str, status: str, profit: float | None, source: str) -> None:
+    """Correct a trade that was recorded UNKNOWN once its real result is known."""
+    with connect() as c:
+        c.execute(
+            "UPDATE trades SET status=?, profit=?, result_source=? WHERE order_id=? AND status='UNKNOWN'",
+            (status, profit, source + "-late", order_id),
+        )
+
+
 def pairs_traded_since(minutes: int) -> set[str]:
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
     with connect() as c:
