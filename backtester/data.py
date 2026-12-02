@@ -23,6 +23,22 @@ logger = logging.getLogger(__name__)
 
 CACHE = Path("data/history")
 PAIRS = list(config.TRADING_PAIRS)
+
+# Non-forex instruments for the multi-asset study (daily only). "class" sets costs in study2.
+EXTRA = {
+    "XAUUSD": {"td": "XAU/USD", "class": "metal"},     # Deriv multiplier: frxXAUUSD
+    "XAGUSD": {"td": "XAG/USD", "class": "metal"},     # Deriv multiplier: frxXAGUSD
+    "BTCUSD": {"td": "BTC/USD", "class": "crypto"},    # Deriv multiplier: cryBTCUSD
+    "ETHUSD": {"td": "ETH/USD", "class": "crypto"},    # Deriv multiplier: cryETHUSD
+    "SPY": {"td": "SPY", "class": "etf"},              # US stocks
+    "EFA": {"td": "EFA", "class": "etf"},              # developed ex-US stocks
+    "EEM": {"td": "EEM", "class": "etf"},              # emerging-market stocks
+    "TLT": {"td": "TLT", "class": "etf"},              # long US Treasuries
+    "IEF": {"td": "IEF", "class": "etf"},              # 7-10y US Treasuries
+    "USO": {"td": "USO", "class": "etf"},              # crude oil
+    "DBA": {"td": "DBA", "class": "etf"},              # agriculture
+    "DBB": {"td": "DBB", "class": "etf"},              # industrial metals
+}
 DERIV_WS = "wss://api.derivws.com/trading/v1/options/ws/public"
 GRAN = {"1h": 3600, "4h": 14400, "1d": 86400}
 
@@ -35,6 +51,15 @@ def load(source: str, pair: str, tf: str) -> pd.DataFrame:
     df = pd.read_csv(path, index_col=0, parse_dates=True)
     df.index = pd.to_datetime(df.index, utc=True)
     return df
+
+
+def fetch_extra(refresh: bool = False) -> None:
+    """Daily history for the EXTRA instruments (Twelve Data; ETFs dividend-adjusted)."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    for name, spec in EXTRA.items():
+        if refresh or not _path("td", name, "1d").exists():
+            _save(_twelvedata(name, "1d", spec["td"], adjust=spec["class"] == "etf"), "td", name, "1d")
+            time.sleep(8)
 
 
 def fetch_all(refresh: bool = False) -> None:
@@ -56,10 +81,12 @@ def fetch_all(refresh: bool = False) -> None:
 
 # ── Sources ───────────────────────────────────────────────────────────────
 
-def _twelvedata(pair: str, tf: str) -> pd.DataFrame:
-    sym = f"{pair[:3]}/{pair[3:6]}"
+def _twelvedata(pair: str, tf: str, symbol: str | None = None, adjust: bool = False) -> pd.DataFrame:
+    sym = symbol or f"{pair[:3]}/{pair[3:6]}"
     params = {"symbol": sym, "interval": {"1d": "1day", "4h": "4h"}[tf], "outputsize": 5000,
               "timezone": "UTC", "order": "ASC", "apikey": config.TWELVEDATA_API_KEY}
+    if adjust:
+        params["adjust"] = "all"   # splits + dividends — matters for bond ETFs
     for attempt in range(4):
         try:
             r = requests.get("https://api.twelvedata.com/time_series", params=params, timeout=60).json()
